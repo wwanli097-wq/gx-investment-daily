@@ -1,6 +1,6 @@
 # GX Investment 全球政策与投资影响日报
 
-这是一个纯静态、可免费托管的日报网站。日报由 Codex 定时任务生成，生成后写入最新数据、按日期归档，并同步到 GitHub Pages。
+这是一个纯静态、可免费托管的日报网站。日报由云端定时任务生成，生成后写入最新数据、按日期归档，并同步到 GitHub Pages。
 
 ## 页面
 
@@ -13,11 +13,10 @@
 
 ## GitHub Pages 发布
 
-1. 在 GitHub 新建公开仓库，例如 `gx-investment-daily`。
-2. 将本目录中的文件上传到仓库根目录。
-3. 在仓库的 Settings → Pages 中选择 `Deploy from a branch`、`main` 分支和 `/ (root)`。
-4. 保存后，GitHub 会生成 `https://用户名.github.io/gx-investment-daily/`。
+仓库固定为 `wwanli097-wq/gx-investment-daily` 的 `main` 分支，公开链接固定为：
 
-自动流程已设置为 ChatGPT 云端定时任务，每日 09:40（Asia/Shanghai，北京时间）开始执行，使用订阅内模型、联网研究和云端 GitHub 授权连接，不调用外部付费 OpenAI API，不依赖个人电脑在线、本地文件或桌面 heartbeat。09:40 触发后先检索全球政策并完成日报，再更新最新文件、日期归档和历史索引，最后提交到 GitHub 的 `main` 分支并验证公开页面。GitHub Pages 会继续使用同一个固定链接，公开历史列表保留最近 5 日；每次发布都会等待生成、提交和页面验证全部完成。
+https://wwanli097-wq.github.io/gx-investment-daily/
+
+日报由当前 ChatGPT 云端任务在北京时间每天 09:30 准时启动，使用订阅内模型、联网研究和云端 GitHub 授权连接，不调用外部付费 OpenAI API，不依赖个人电脑在线、本地文件或桌面 heartbeat。每次启动后先研究全球官方政策，再更新最新文件、日期归档和最近 5 日历史索引，随后提交到 GitHub `main`，等待 Pages 构建，并由 GitHub Actions 云端 runner 对固定公开链接执行真实 HTTPS 验证。研究至少筛选 5 条独立政策；政策不足时如实说明，不编造。09:30 是启动时间，不是日报完成时间。
 
 如果某次任务无法完成 GitHub 发布，任务必须明确报告“已生成但未发布”，不能把本地生成误报成网页已更新。
