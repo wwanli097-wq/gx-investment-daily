@@ -6,6 +6,10 @@ on:
     paths:
       - "reports/**"
       - "app.js"
+      - "index.html"
+      - "history.html"
+      - "report.html"
+      - "scripts/**"
       - ".github/workflows/verify-pages.yml"
   workflow_dispatch:
 
@@ -81,7 +85,9 @@ jobs:
           }
           async function verifyOnce() {
             const home = await get('/');
-            if (!home.text.includes('GX Investment')) throw new Error('Homepage content does not identify GX Investment');
+            if (!home.text.includes('新闻速报') || !home.text.includes('GX Investment')) {
+              throw new Error('Homepage content does not identify 新闻速报 and GX Investment');
+            }
             const latestResponse = await get('/reports/latest.json');
             const latest = JSON.parse(latestResponse.text);
             if (latest.date !== expectedDate) throw new Error('Live latest date ' + latest.date + ' != expected ' + expectedDate);
@@ -126,7 +132,7 @@ jobs:
             '- history.json: HTTP ' + result.historyResponse.status + ', five dates in descending order',
             '- Recent archives:',
             ...result.checked.map(x => '  - ' + x.date + ': HTTP ' + x.status + ', ' + x.policies + ' policies')
-          ].join('\\n');
-          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\\n');
+          ].join('\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + '\n');
           console.log(summary);
           NODE

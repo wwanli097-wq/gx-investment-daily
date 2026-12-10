@@ -19,7 +19,7 @@ function card(policy){
 }
 
 function historyItem(item){
-  return `<a class="history-item" href="report.html?date=${item.date}"><div><p>${item.label}</p><h2>全球政策与投资影响日报</h2><span>5条政策信息 · 能源、金融与跨境资本</span></div><span class="history-arrow">›</span></a>`;
+  return `<a class="history-item" href="report.html?date=${item.date}"><div><p>${item.label}</p><h2>新闻速报</h2><span>5条政策信息 · 能源、金融与跨境资本</span></div><span class="history-arrow">›</span></a>`;
 }
 
 function policyBlock(policy){
@@ -32,7 +32,7 @@ function fullReport(data){
   const ranking = data.businessRanking || ['高度相关：直接影响能源市场、项目现金流或电力基础设施执行条件的政策。','中度相关：通过利率、融资成本、流动性和市场预期传导的政策。','观察事项：需要等待后续执行数据确认方向的政策。'];
   const risks = data.riskNotes || ['政策发布不等于投资收益；市场影响还取决于执行、供需、价格和融资条件。'];
   const calendar = data.calendar || ['继续跟踪政策最终文本、执行数据和市场定价。'];
-  return `<a class="back-link" href="index.html">← 返回最新日报</a><div class="report-intro"><p class="eyebrow">DAILY POLICY INTELLIGENCE</p><h1>GX Investment 全球政策与投资影响日报</h1><p class="report-date">${data.label}</p><p class="intro-note"><strong>说明：</strong>${data.note}</p></div><div class="report-summary"><h2>今日摘要</h2><p>${summary}</p></div><h2>今日最相关的5条全球政策</h2><div class="policy-list">${data.policies.map(policyBlock).join('')}</div><section class="report-section closing-section"><div class="report-content"><h2>对 GX 业务的影响排序</h2><ol>${ranking.map(item => `<li>${item}</li>`).join('')}</ol><h2>风险与待核实事项</h2><ul>${risks.map(item => `<li>${item}</li>`).join('')}</ul><h2>政策日程</h2><ul>${calendar.map(item => `<li>${item}</li>`).join('')}</ul></div></section>`;
+  return `<a class="back-link" href="index.html">← 返回最新速报</a><div class="report-intro"><p class="eyebrow">DAILY POLICY INTELLIGENCE</p><h1>新闻速报</h1><p class="report-date">${data.label}</p><p class="intro-note"><strong>说明：</strong>${data.note}</p></div><div class="report-summary"><h2>今日摘要</h2><p>${summary}</p></div><h2>今日最相关的5条全球政策</h2><div class="policy-list">${data.policies.map(policyBlock).join('')}</div><section class="report-section closing-section"><div class="report-content"><h2>对 GX 业务的影响排序</h2><ol>${ranking.map(item => `<li>${item}</li>`).join('')}</ol><h2>风险与待核实事项</h2><ul>${risks.map(item => `<li>${item}</li>`).join('')}</ul><h2>政策日程</h2><ul>${calendar.map(item => `<li>${item}</li>`).join('')}</ul></div></section>`;
 }
 
 function render(detailReport = report){
