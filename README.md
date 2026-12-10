@@ -15,7 +15,7 @@
 
 - 仓库：`wwanli097-wq/gx-investment-daily`（`main` 分支）
 - 固定公开链接：https://wwanli097-wq.github.io/gx-investment-daily/
-- 更新频率：每日北京时间 09:30 由 Antigravity 云端自动更新（09:30 为任务启动时间，非完成时间）
+- 更新频率：每日北京时间 09:00 由 Antigravity 云端自动更新（09:00 为任务启动时间，非完成时间）
 
 ### 云端自动化支撑
 

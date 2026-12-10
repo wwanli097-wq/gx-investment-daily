@@ -1,6 +1,6 @@
 ---
 name: gx-daily-report
-description: 每日北京时间 09:30 自动研究全球官方政策、生成 GX Investment「新闻速报」JSON 数据与 5 日滑动归档，提交推送至 wwanli097-wq/gx-investment-daily 的 main 分支，并完成 GitHub Actions 与线上 HTTPS 发布验收。
+description: 每日北京时间 09:00 自动研究全球官方政策、生成 GX Investment「新闻速报」JSON 数据与 5 日滑动归档，提交推送至 wwanli097-wq/gx-investment-daily 的 main 分支，并完成 GitHub Actions 与线上 HTTPS 发布验收。
 ---
 
 # GX Investment 新闻速报（云端自动化发布规范）
@@ -10,7 +10,7 @@ description: 每日北京时间 09:30 自动研究全球官方政策、生成 GX
 - **固定仓库**：`wwanli097-wq/gx-investment-daily`
 - **固定分支**：`main`（严禁推送到其他分支，严禁任何形式的强推 `git push --force` / `--force-with-lease`）
 - **固定公开网站**：`https://wwanli097-wq.github.io/gx-investment-daily/`
-- **固定启动时间**：每日北京时间（`Asia/Shanghai`，UTC+8）`09:30`（`09:30` 为云端任务启动时间，不是完成时间）
+- **固定启动时间**：每日北京时间（`Asia/Shanghai`，UTC+8）`09:00`（`09:00` 为云端任务启动时间，不是完成时间）
 - **目标日期 `$TODAY`**：以执行时北京时间日期为准，格式 `YYYY-MM-DD`（例如 `TZ=Asia/Shanghai date +%F`）。
 
 ## 2. 幂等检查与安全边界
