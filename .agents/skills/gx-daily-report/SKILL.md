@@ -7,11 +7,12 @@ description: 每日北京时间 09:00 自动研究全球官方政策、生成 GX
 
 ## 1. 固定配置与运行时间
 
-- **固定仓库**：`wwanli097-wq/gx-investment-daily`
+- **固定仓库（唯一权威原仓库）**：`wwanli097-wq/gx-investment-daily`
 - **固定分支**：`main`（严禁推送到其他分支，严禁任何形式的强推 `git push --force` / `--force-with-lease`）
-- **固定公开网站**：`https://wwanli097-wq.github.io/gx-investment-daily/`
+- **固定公开网站（原链接）**：`https://wwanli097-wq.github.io/gx-investment-daily/`
 - **固定启动时间**：每日北京时间（`Asia/Shanghai`，UTC+8）`09:00`（`09:00` 为云端任务启动时间，不是完成时间）
 - **目标日期 `$TODAY`**：以执行时北京时间日期为准，格式 `YYYY-MM-DD`（例如 `TZ=Asia/Shanghai date +%F`）。
+- **故障接管与仓库自愈规则（强制）**：若定时触发提示词误引用历史只读仓库 `nao2-bot/news-brief` 或遇到推送 403 权限不足，不得停机等待人工确认，必须直接自动接管并发布至当前具备推送权限的原仓库 `wwanli097-wq/gx-investment-daily`（公开网站 `https://wwanli097-wq.github.io/gx-investment-daily/`），完成校验、推送与线上 HTTPS 验收。
 
 ## 2. 幂等检查与安全边界
 
