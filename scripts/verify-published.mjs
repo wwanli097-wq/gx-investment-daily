@@ -123,6 +123,15 @@ function pickLatestRun(runs) {
   })[0];
 }
 
+function fetchActionsViaGh(endpoint) {
+  const ghOut = execFileSync('gh', ['api', endpoint], {
+    cwd: DEFAULT_ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  return JSON.parse(ghOut);
+}
+
 async function fetchActionsPayload(repo, sha) {
   const endpoint = `repos/${repo}/actions/runs?head_sha=${encodeURIComponent(sha)}&per_page=30`;
   const url = `https://api.github.com/${endpoint}`;
@@ -135,25 +144,23 @@ async function fetchActionsPayload(repo, sha) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(url, { headers, cache: 'no-store' });
-  if (res.ok) {
-    return res.json();
+  let fetchError = null;
+  try {
+    const res = await fetch(url, { headers, cache: 'no-store' });
+    if (res.ok) {
+      return res.json();
+    }
+    const bodyText = await res.text();
+    fetchError = new Error(`GitHub Actions API HTTP ${res.status}: ${bodyText}`);
+  } catch (err) {
+    fetchError = new Error(`GitHub Actions API request failed: ${err.message}`);
   }
 
-  const bodyText = await res.text();
-  if (res.status === 403 && !token) {
-    try {
-      const ghOut = execFileSync('gh', ['api', endpoint], {
-        cwd: DEFAULT_ROOT,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      return JSON.parse(ghOut);
-    } catch {
-      // Fall through to report original API error if gh CLI is unavailable or unauthenticated.
-    }
+  try {
+    return fetchActionsViaGh(endpoint);
+  } catch {
+    throw fetchError;
   }
-  throw new Error(`GitHub Actions API HTTP ${res.status}: ${bodyText}`);
 }
 
 async function fetchActionsStatus(repo, sha) {
@@ -259,7 +266,19 @@ async function verifyLiveSite(siteUrl, expectedDate) {
 }
 
 async function runSingleCheck(opts) {
-  const actions = await fetchActionsStatus(opts.repo, opts.sha);
+  let actions;
+  try {
+    actions = await fetchActionsStatus(opts.repo, opts.sha);
+  } catch (err) {
+    actions = {
+      ok: false,
+      hardFailure: null,
+      issues: [err.message],
+      pagesRun: null,
+      verifyRun: null,
+      totalRuns: 0,
+    };
+  }
   let live = null;
   let liveError = null;
   try {

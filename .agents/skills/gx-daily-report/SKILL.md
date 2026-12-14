@@ -8,17 +8,21 @@ description: 每日北京时间 09:00 自动研究全球官方政策、生成 GX
 ## 1. 固定配置与运行时间
 
 - **固定仓库（唯一权威原仓库）**：`wwanli097-wq/gx-investment-daily`
+- **固定本地路径**：`/home/antigravity/wwanli097-wq/gx-investment-daily`
 - **固定分支**：`main`（严禁推送到其他分支，严禁任何形式的强推 `git push --force` / `--force-with-lease`）
 - **固定公开网站（原链接）**：`https://wwanli097-wq.github.io/gx-investment-daily/`
 - **固定启动时间**：每日北京时间（`Asia/Shanghai`，UTC+8）`09:00`（`09:00` 为云端任务启动时间，不是完成时间）
 - **目标日期 `$TODAY`**：以执行时北京时间日期为准，格式 `YYYY-MM-DD`（例如 `TZ=Asia/Shanghai date +%F`）。
-- **故障接管与仓库自愈规则（强制）**：若定时触发提示词误引用历史只读仓库 `nao2-bot/news-brief` 或遇到推送 403 权限不足，不得停机等待人工确认，必须直接自动接管并发布至当前具备推送权限的原仓库 `wwanli097-wq/gx-investment-daily`（公开网站 `https://wwanli097-wq.github.io/gx-investment-daily/`），完成校验、推送与线上 HTTPS 验收。
+- **故障接管与仓库自愈规则（强制）**：
+  - 若定时触发提示词或挂载信息误引用历史只读仓库 `nao2-bot/news-brief`（或 `/home/antigravity/nao2-bot/news-brief` 不存在/无写权限），不得停机等待人工确认，立即切换并接管至当前具备推送权限的原仓库 `wwanli097-wq/gx-investment-daily`（公开网站 `https://wwanli097-wq.github.io/gx-investment-daily/`）。
+  - 若 `/home/antigravity/wwanli097-wq/gx-investment-daily` 尚未克隆到本地，先执行 `gh auth status && gh repo clone wwanli097-wq/gx-investment-daily /home/antigravity/wwanli097-wq/gx-investment-daily` 后再进入工作流。
 
 ## 2. 幂等检查与安全边界
 
-在研究和修改任何文件之前，先同步远端并执行幂等检查：
+在研究和修改任何文件之前，先刷新凭证、同步远端并执行幂等检查：
 
-1. 拉取远端最新状态：`git fetch origin main` 并确保本地位于最新 `origin/main`（仅快进 `git pull --ff-only origin main`）。
+1. 先运行 `gh auth status`（确保云端代理的 Git 凭证助手与提交作者信息完成同步），再同步远端最新状态：
+   `git fetch origin main && git checkout main && git pull --ff-only origin main`
 2. 读取 `reports/latest.json` 中的 `date`（记为 `EXISTING_DATE`）：
    - **严禁覆盖更晚日期**：若 `EXISTING_DATE > $TODAY`，立即停止，不得覆盖、回退或强推，如实向用户说明当前线上已存在更晚日期的速报。
    - **同日幂等处理**：若 `EXISTING_DATE == $TODAY`，先运行 `node scripts/verify-published.mjs --sha "$(git rev-parse HEAD)" --date "$TODAY" --once`；若已通过线上验收，则直接汇报当日已发布状态与内容，避免无意义的重复覆盖推送。
@@ -80,6 +84,15 @@ description: 每日北京时间 09:00 自动研究全球官方政策、生成 GX
 
 ## 5. 本地校验、单次原子提交与线上验收
 
+优先使用仓库内置的一键原子发布与验收脚本（已完成凭证刷新、本地校验、远端并发检查、单次原子提交、瞬时断连安全重试推送、未自动触发时补发 `verify-pages.yml` 及线上 HTTPS 200 全量验收）：
+
+```bash
+cp "reports/$TODAY.json" reports/latest.json
+node scripts/publish-report.mjs --date "$TODAY" --timeout-minutes 8
+```
+
+如需分步执行或排错，等价步骤如下：
+
 1. **提交前本地校验（强制）**：
    ```bash
    node scripts/validate-report.mjs --expected-date "$TODAY"
@@ -87,19 +100,23 @@ description: 每日北京时间 09:00 自动研究全球官方政策、生成 GX
    若校验不通过，必须修复并重新运行直至全部通过后才允许提交。
 
 2. **单次原子提交并推送 `main`**：
-   将 `reports/latest.json`、`reports/$TODAY.json`、`reports/history.json` 及已删除的第 6 日旧归档文件放入**同一次原子提交**，然后推送至 `origin main`（严禁强推）：
+   将 `reports/latest.json`、`reports/$TODAY.json`、`reports/history.json` 及已删除的第 6 日旧归档文件放入**同一次原子提交**，刷新凭证后推送至 `origin main`（严禁强推）：
    ```bash
+   gh auth status
+   git fetch origin main
    git add -A reports/
-   git commit -m "Publish news brief for $TODAY"
+   git commit -m "Publish GX Investment daily report for $TODAY"
    git push origin main
    SHA="$(git rev-parse HEAD)"
    ```
+   若遇到瞬时 `HTTP 403` 或网络断连，先重新执行 `gh auth status` 并短暂退避后安全重试（最多 3 次，绝不使用 `--force`）；若多次重试后仍因权限/沙盒策略返回 `HTTP 403`，不得绕过访问控制，应停止并按第 6 节如实汇报。
 
 3. **线上发布与 HTTPS 验收（强制）**：
    推送后立即运行线上验收脚本，等待 GitHub Actions（Pages build/deploy 与 verify-pages 工作流）全部 `success`，并直接通过 HTTPS 校验首页及全部 JSON 归档：
    ```bash
    node scripts/verify-published.mjs --sha "$SHA" --date "$TODAY" --timeout-minutes 8
    ```
+   若推送超过 2 分钟后 `Verify published GX Investment report` 仍未自动触发，可执行 `gh workflow run verify-pages.yml -R wwanli097-wq/gx-investment-daily --ref main` 手动补触发后继续验收。
 
 ## 6. 结果汇报规则
 
