@@ -32,7 +32,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TODAY="$(TZ=Asia/Shanghai date +%F)"
+          export TODAY="$(TZ=Asia/Shanghai date +%F)"
           echo "Checking GX Investment daily report SLA for Asia/Shanghai date: ${TODAY}"
           echo "TODAY=${TODAY}" >> "$GITHUB_ENV"
 
