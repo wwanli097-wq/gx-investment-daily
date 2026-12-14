@@ -1,0 +1,109 @@
+name: Daily publish SLA check
+
+on:
+  schedule:
+    # 01:30 UTC = 09:30 Asia/Shanghai (30 minutes after the 09:00 CST daily run)
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gx-daily-sla-check-main
+  cancel-in-progress: false
+
+jobs:
+  sla-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check today's Beijing date report in repository and live HTTPS
+        env:
+          SITE_URL: https://wwanli097-wq.github.io/gx-investment-daily
+        shell: bash
+        run: |
+          set -euo pipefail
+          TODAY="$(TZ=Asia/Shanghai date +%F)"
+          echo "Checking GX Investment daily report SLA for Asia/Shanghai date: ${TODAY}"
+          echo "TODAY=${TODAY}" >> "$GITHUB_ENV"
+
+          if ! node scripts/validate-report.mjs --expected-date "${TODAY}"; then
+            LATEST_DATE="$(node -p "JSON.parse(require('fs').readFileSync('reports/latest.json','utf8')).date" 2>/dev/null || echo 'unknown')"
+            {
+              echo "## Daily publish SLA missed (${TODAY})"
+              echo ""
+              echo "- Expected Asia/Shanghai date: \`${TODAY}\`"
+              echo "- Repository \`reports/latest.json\` date: \`${LATEST_DATE}\`"
+              echo "- Action needed: Inspect the 09:00 CST cloud scheduled task run and re-run publishing if blocked."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          node <<'NODE'
+          import fs from 'node:fs';
+
+          const base = process.env.SITE_URL.replace(/\/$/, '');
+          const expectedDate = process.env.TODAY;
+
+          async function get(targetPath) {
+            const url = `${base}${targetPath}?sla=${Date.now()}`;
+            const res = await fetch(url, { cache: 'no-store', redirect: 'follow' });
+            if (res.status !== 200) {
+              throw new Error(`${targetPath} returned HTTP ${res.status}`);
+            }
+            return { status: res.status, text: await res.text() };
+          }
+
+          const home = await get('/');
+          if (!home.text.includes('新闻速报') || !home.text.includes('GX Investment')) {
+            throw new Error('Homepage missing expected 新闻速报 / GX Investment content');
+          }
+
+          const latestRes = await get('/reports/latest.json');
+          const latest = JSON.parse(latestRes.text);
+          if (latest.date !== expectedDate || !Array.isArray(latest.policies) || latest.policies.length !== 5) {
+            throw new Error(`Live latest.json invalid: date=${latest.date}, policies=${latest.policies?.length}`);
+          }
+
+          const dailyRes = await get(`/reports/${expectedDate}.json`);
+          if (JSON.stringify(latest) !== JSON.stringify(JSON.parse(dailyRes.text))) {
+            throw new Error(`Live latest.json and /reports/${expectedDate}.json differ`);
+          }
+
+          const historyRes = await get('/reports/history.json');
+          const history = JSON.parse(historyRes.text);
+          const expectedDates = Array.from({ length: 5 }, (_, i) =>
+            new Date(Date.parse(`${expectedDate}T00:00:00Z`) - i * 86400000).toISOString().slice(0, 10)
+          );
+          if (JSON.stringify(history.map((x) => x.date)) !== JSON.stringify(expectedDates)) {
+            throw new Error(`Live history.json dates mismatch: ${JSON.stringify(history.map((x) => x.date))}`);
+          }
+
+          for (const item of history) {
+            const r = await get(`/reports/${item.date}.json`);
+            const d = JSON.parse(r.text);
+            if (d.date !== item.date || d.label !== item.label || !Array.isArray(d.policies) || d.policies.length !== 5) {
+              throw new Error(`Live archive /reports/${item.date}.json invalid`);
+            }
+          }
+
+          const summary = [
+            `## Daily publish SLA passed (${expectedDate})`,
+            '',
+            `- Site: ${base}/`,
+            `- Homepage: HTTP ${home.status}`,
+            `- latest.json & /reports/${expectedDate}.json: HTTP 200 (5 policies, exact match)`,
+            `- 5-day rolling archive: ${expectedDates.join(', ')} (all HTTP 200)`,
+          ].join('\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+          console.log(summary);
+          NODE
