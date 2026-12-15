@@ -10,7 +10,7 @@ const ROOT = path.resolve(__dirname, '..');
 
 const DEFAULT_REPO = 'wwanli097-wq/gx-investment-daily';
 const DEFAULT_TIMEOUT_MINUTES = 8;
-const PUSH_RETRY_DELAYS_MS = [5000, 15000];
+const PUSH_RETRY_DELAYS_MS = [5000, 15000, 30000];
 
 function getShanghaiToday() {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -135,14 +135,64 @@ function ensureLatestSynced(date) {
   }
 }
 
-async function pushMainWithRetry() {
+function diagnosePushFailure(repo, lastStderr) {
+  if (!/403|denied|not allowed/i.test(lastStderr)) {
+    return;
+  }
+
+  console.error('[diagnose] Inspecting HTTP 403 push failure (read-only checks, no credentials printed)...');
+  const dryRun = spawnSync('git', ['push', '--dry-run', 'origin', 'main'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const dryRunOk = dryRun.status === 0;
+
+  let repoPerms = 'unknown';
+  const permRes = spawnSync(
+    'gh',
+    ['api', `repos/${repo}`, '--jq', '{push: .permissions.push, admin: .permissions.admin}'],
+    {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }
+  );
+  if (permRes.status === 0 && permRes.stdout) {
+    repoPerms = permRes.stdout.trim();
+  }
+
+  console.error(`[diagnose] Repo permissions (${repo}): ${repoPerms}`);
+  console.error(`[diagnose] git push --dry-run origin main (GET info/refs?service=git-receive-pack): ${dryRunOk ? 'OK (HTTP 200)' : `FAILED (exit ${dryRun.status})`}`);
+
+  if (dryRunOk) {
+    console.error(
+      [
+        '[diagnose] Root cause identified: GitHub token HAS write access (dry-run succeeded),',
+        '           but POST /git-receive-pack to refs/heads/main was rejected with HTTP 403 by the cloud sandbox/proxy policy.',
+        `[diagnose] Permanent fix in Antigravity Project / Schedule settings:`,
+        `           1) Attach "${repo}" to Project Resources (and remove legacy read-only "nao2-bot/news-brief").`,
+        '           2) Enable Turbo permission preset or grant git.update on main for the 09:00 CST scheduled task.',
+        `           3) Update the 09:00 CST scheduled prompt to reference "${repo}" and "https://wwanli097-wq.github.io/gx-investment-daily/".`,
+      ].join('\n')
+    );
+  }
+}
+
+async function pushMainWithRetry(repo) {
   const maxAttempts = PUSH_RETRY_DELAYS_MS.length + 1;
   let lastStderr = '';
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     refreshGhAuth();
-    console.log(`[push] Attempt ${attempt}/${maxAttempts}: git push origin main`);
-    const res = spawnSync('git', ['push', 'origin', 'main'], {
+    const useHttp11 = attempt === 2;
+    const gitArgs = useHttp11
+      ? ['-c', 'http.version=HTTP/1.1', 'push', 'origin', 'main']
+      : ['push', 'origin', 'main'];
+    console.log(
+      `[push] Attempt ${attempt}/${maxAttempts}: git ${gitArgs.join(' ')}`
+    );
+    const res = spawnSync('git', gitArgs, {
       cwd: ROOT,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -163,6 +213,7 @@ async function pushMainWithRetry() {
     }
   }
 
+  diagnosePushFailure(repo, lastStderr);
   throw new Error(`git push origin main failed after ${maxAttempts} attempts: ${lastStderr}`);
 }
 
@@ -255,7 +306,7 @@ async function main() {
   const aheadNow = Number(runCapture('git', ['rev-list', '--count', 'origin/main..HEAD']));
 
   if (aheadNow > 0) {
-    await pushMainWithRetry();
+    await pushMainWithRetry(opts.repo);
   } else {
     console.log(`[push] Commit ${sha} is already on origin/main; skipping push.`);
   }

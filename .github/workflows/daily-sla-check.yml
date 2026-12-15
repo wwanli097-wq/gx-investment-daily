@@ -2,8 +2,10 @@ name: Daily publish SLA check
 
 on:
   schedule:
-    # 01:30 UTC = 09:30 Asia/Shanghai (30 minutes after the 09:00 CST daily run)
-    - cron: "30 1 * * *"
+    # Off-peak minutes avoid GitHub Actions :00/:30 cron congestion:
+    # 01:37 UTC = 09:37 Asia/Shanghai; 02:07 UTC = 10:07 Asia/Shanghai (backup check)
+    - cron: "37 1 * * *"
+    - cron: "7 2 * * *"
   workflow_dispatch:
 
 permissions:

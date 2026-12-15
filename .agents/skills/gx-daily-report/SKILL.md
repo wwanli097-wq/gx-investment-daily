@@ -77,6 +77,7 @@ description: 每日北京时间 09:00 自动研究全球官方政策、生成 GX
      - `impact`：对 GX 的关联
      - `risk`：风险与边界
      - `extra`（可选）：地区、可信度、下一观察节点或补充官方链接
+     - **纯文本渲染约束**：`app.js` 直接将 JSON 文本渲染到 HTML 段落，正文字段（如 `facts`、`analysis`、`impact`、`risk`、`summary`）请勿混入原始 Markdown 加粗符号 `**...**`，以免网页端显示星号。
 2. **`reports/history.json`（5 日滑动索引）**：
    - 严格包含以 `$TODAY` 为首的最近 **5 个连续自然日**，按日期倒序排列，每项为 `{ "date": "YYYY-MM-DD", "label": "YYYY年M月D日" }`。
 3. **清理第 6 日及更早旧归档**：
@@ -84,7 +85,7 @@ description: 每日北京时间 09:00 自动研究全球官方政策、生成 GX
 
 ## 5. 本地校验、单次原子提交与线上验收
 
-优先使用仓库内置的一键原子发布与验收脚本（已完成凭证刷新、本地校验、远端并发检查、单次原子提交、瞬时断连安全重试推送、未自动触发时补发 `verify-pages.yml` 及线上 HTTPS 200 全量验收）：
+优先使用仓库内置的一键原子发布与验收脚本（已完成凭证刷新、本地校验、远端并发检查、单次原子提交、含 `HTTP/1.1` 传输回退的安全重试推送、`HTTP 403` 只读根因诊断、未自动触发时补发 `verify-pages.yml` 及线上 HTTPS 200 全量验收）：
 
 ```bash
 cp "reports/$TODAY.json" reports/latest.json
@@ -109,7 +110,7 @@ node scripts/publish-report.mjs --date "$TODAY" --timeout-minutes 8
    git push origin main
    SHA="$(git rev-parse HEAD)"
    ```
-   若遇到瞬时 `HTTP 403` 或网络断连，先重新执行 `gh auth status` 并短暂退避后安全重试（最多 3 次，绝不使用 `--force`）；若多次重试后仍因权限/沙盒策略返回 `HTTP 403`，不得绕过访问控制，应停止并按第 6 节如实汇报。
+   若遇到瞬时 `HTTP 403` 或网络断连，先重新执行 `gh auth status` 并短暂退避后安全重试（含一次 `-c http.version=HTTP/1.1` 重试，绝不使用 `--force`）；若多次重试后仍返回 `HTTP 403`（且 `git push --dry-run origin main` 返回 0、表明 GitHub 令牌本身具备写权限而仅 `POST git-receive-pack` 被云端沙盒/项目资源策略拦截），不得绕过访问控制，应停止并按第 6 节如实汇报，同时提示用户在项目资源中挂载 `wwanli097-wq/gx-investment-daily`（移除历史只读仓库 `nao2-bot/news-brief`）并为定时任务开启 `main` 分支推送权限/Turbo 预设。
 
 3. **线上发布与 HTTPS 验收（强制）**：
    推送后立即运行线上验收脚本，等待 GitHub Actions（Pages build/deploy 与 verify-pages 工作流）全部 `success`，并直接通过 HTTPS 校验首页及全部 JSON 归档：
