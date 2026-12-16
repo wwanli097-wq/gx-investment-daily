@@ -1,0 +1,253 @@
+name: Auto-merge GX Investment daily report PR
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: write
+  pull-requests: write
+  pages: write
+
+concurrency:
+  group: gx-auto-merge-daily-report-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  validate-and-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Enforce strict auto-merge security gates
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.event.repository.id }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO_FULL_NAME: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import fs from 'node:fs';
+          import path from 'node:path';
+
+          const repo = process.env.REPO;
+          const repoId = Number(process.env.REPO_ID);
+          const prNumber = process.env.PR_NUMBER;
+          const headRef = process.env.HEAD_REF || '';
+          const baseRef = process.env.BASE_REF || '';
+          const headSha = process.env.HEAD_SHA || '';
+          const prAuthor = process.env.PR_AUTHOR || '';
+          const headRepoFullName = process.env.HEAD_REPO_FULL_NAME || '';
+          const headRepoId = Number(process.env.HEAD_REPO_ID);
+          const prDraft = process.env.PR_DRAFT === 'true';
+
+          function writeOutput(key, value) {
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `${key}=${value}\n`);
+          }
+
+          function fail(reason) {
+            console.error(`REFUSED auto-merge: ${reason}`);
+            writeOutput('eligible', 'false');
+            process.exit(1);
+          }
+
+          // Gate 1: Head branch must strictly match ^daily/\d{4}-\d{2}-\d{2}$ targeting main.
+          const branchMatch = /^daily\/(\d{4}-\d{2}-\d{2})$/.exec(headRef);
+          if (!branchMatch) {
+            if (headRef.startsWith('daily/')) {
+              fail(`Gate 1 failed: branch "${headRef}" does not strictly match ^daily/\\d{4}-\\d{2}-\\d{2}$`);
+            }
+            console.log(`Gate 1 skipped: branch "${headRef}" is not a daily/YYYY-MM-DD branch; auto-merge will not run.`);
+            writeOutput('eligible', 'false');
+            process.exit(0);
+          }
+
+          const reportDate = branchMatch[1];
+          const parsedDateMs = Date.parse(`${reportDate}T00:00:00Z`);
+          if (Number.isNaN(parsedDateMs) || new Date(parsedDateMs).toISOString().slice(0, 10) !== reportDate) {
+            fail(`Gate 1 failed: branch date "${reportDate}" is not a valid calendar date.`);
+          }
+          if (baseRef !== 'main') {
+            fail(`Gate 1 failed: base branch must be "main", got "${baseRef}".`);
+          }
+          if (prDraft) {
+            fail('Gate 1 failed: draft pull requests cannot be auto-merged.');
+          }
+
+          // Gate 2: PR author must be wwanli097-wq and PR must come from the same repository (non-fork).
+          if (prAuthor !== 'wwanli097-wq') {
+            fail(`Gate 2 failed: PR author "${prAuthor}" is not allowed (required: "wwanli097-wq").`);
+          }
+          if (headRepoFullName !== repo || headRepoId !== repoId) {
+            fail(
+              `Gate 2 failed: fork PRs are prohibited (head repo "${headRepoFullName}" #${headRepoId} != "${repo}" #${repoId}).`
+            );
+          }
+
+          // Re-verify live PR metadata via GitHub API.
+          const prJson = JSON.parse(
+            execFileSync('gh', ['api', `repos/${repo}/pulls/${prNumber}`], { encoding: 'utf8' })
+          );
+          if (prJson.state !== 'open') {
+            console.log(`PR #${prNumber} is no longer open (state=${prJson.state}); skipping.`);
+            writeOutput('eligible', 'false');
+            process.exit(0);
+          }
+          if (
+            prJson.user?.login !== 'wwanli097-wq' ||
+            prJson.head?.ref !== headRef ||
+            prJson.base?.ref !== 'main' ||
+            prJson.head?.sha !== headSha ||
+            prJson.head?.repo?.full_name !== repo ||
+            prJson.head?.repo?.id !== repoId ||
+            prJson.head?.repo?.fork === true ||
+            prJson.draft === true
+          ) {
+            fail('Gate 2 failed: live GitHub API PR metadata did not match strict author/repo/branch constraints.');
+          }
+
+          // Gate 3: 100% of changed files must reside strictly inside reports/.
+          const rawFiles = JSON.parse(
+            execFileSync('gh', ['api', '--paginate', '--slurp', `repos/${repo}/pulls/${prNumber}/files`], {
+              encoding: 'utf8',
+            })
+          );
+          const files = rawFiles.flat();
+          if (!Array.isArray(files) || files.length === 0) {
+            fail('Gate 3 failed: PR contains zero changed files.');
+          }
+
+          function isStrictlyInsideReports(filePath) {
+            if (typeof filePath !== 'string' || !filePath || filePath.startsWith('/')) return false;
+            const normalized = path.posix.normalize(filePath);
+            return normalized.startsWith('reports/') && !normalized.startsWith('reports/..') && normalized !== 'reports/';
+          }
+
+          const disallowed = [];
+          for (const entry of files) {
+            if (!isStrictlyInsideReports(entry.filename)) {
+              disallowed.push(entry.filename || '<empty>');
+            }
+            if (entry.previous_filename && !isStrictlyInsideReports(entry.previous_filename)) {
+              disallowed.push(`${entry.previous_filename} (previous_filename)`);
+            }
+          }
+          if (disallowed.length > 0) {
+            fail(`Gate 3 failed: PR modifies file(s) outside reports/: ${disallowed.join(', ')}`);
+          }
+
+          console.log(
+            `All 3 security gates PASSED for PR #${prNumber} (${headRef}, author=${prAuthor}, ${files.length} file(s) strictly in reports/).`
+          );
+          writeOutput('eligible', 'true');
+          writeOutput('report_date', reportDate);
+          NODE
+
+      - name: Checkout PR merge tree
+        if: steps.gate.outputs.eligible == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node
+        if: steps.gate.outputs.eligible == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Defense-in-depth diff check and validate report
+        if: steps.gate.outputs.eligible == 'true'
+        env:
+          REPORT_DATE: ${{ steps.gate.outputs.report_date }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+
+          # Re-verify git diff strictly contains only reports/ paths
+          CHANGED_FILES="$(git diff --name-only origin/main...HEAD)"
+          if [ -z "${CHANGED_FILES}" ]; then
+            echo "ERROR: Empty diff against origin/main" >&2
+            exit 1
+          fi
+          while IFS= read -r f; do
+            case "${f}" in
+              reports/*)
+                ;;
+              *)
+                echo "REFUSED auto-merge: git diff contains file outside reports/: ${f}" >&2
+                exit 1
+                ;;
+            esac
+          done <<< "${CHANGED_FILES}"
+
+          # Anti-downgrade guard: never overwrite a newer report date on main
+          MAIN_DATE="$(git show origin/main:reports/latest.json | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')).date; console.log(d || '');")"
+          if [ -n "${MAIN_DATE}" ] && [[ "${REPORT_DATE}" < "${MAIN_DATE}" ]]; then
+            echo "REFUSED auto-merge: PR date ${REPORT_DATE} is older than current main latest.json date ${MAIN_DATE}" >&2
+            exit 1
+          fi
+
+          node scripts/validate-report.mjs --expected-date "${REPORT_DATE}"
+
+      - name: Merge validated daily report PR and delete branch
+        if: steps.gate.outputs.eligible == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPORT_DATE: ${{ steps.gate.outputs.report_date }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          CURRENT_STATE="$(gh pr view "${PR_NUMBER}" --repo "${REPO}" --json state --jq '.state')"
+          if [ "${CURRENT_STATE}" = "MERGED" ]; then
+            echo "PR #${PR_NUMBER} is already MERGED; skipping merge step."
+            exit 0
+          fi
+
+          if ! gh pr merge "${PR_NUMBER}" \
+            --repo "${REPO}" \
+            --merge \
+            --match-head-commit "${HEAD_SHA}" \
+            --delete-branch; then
+            POST_STATE="$(gh pr view "${PR_NUMBER}" --repo "${REPO}" --json state --jq '.state')"
+            if [ "${POST_STATE}" = "MERGED" ]; then
+              echo "PR #${PR_NUMBER} became MERGED concurrently; continuing."
+            else
+              echo "ERROR: Failed to merge PR #${PR_NUMBER} (state=${POST_STATE})" >&2
+              exit 1
+            fi
+          fi
+
+          # Best-effort verify temporary daily branch was deleted
+          gh api -X DELETE "repos/${REPO}/git/refs/heads/${HEAD_REF}" >/dev/null 2>&1 || true
+
+          # Best-effort trigger legacy GitHub Pages build (publish-report.mjs also verifies/triggers within 30s)
+          gh api -X POST "repos/${REPO}/pages/builds" >/dev/null 2>&1 || true
+
+          {
+            echo "## Auto-merged GX Investment daily report (${REPORT_DATE})"
+            echo ""
+            echo "- PR: #${PR_NUMBER} (\`${HEAD_REF}\` -> \`main\`)"
+            echo "- Head SHA validated: \`${HEAD_SHA}\`"
+            echo "- Security gates: branch regex, author/non-fork, 100% \`reports/\` scope, and \`validate-report.mjs\` all PASSED"
+          } >> "${GITHUB_STEP_SUMMARY}"
